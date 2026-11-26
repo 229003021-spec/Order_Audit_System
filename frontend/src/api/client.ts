@@ -1,13 +1,18 @@
 import axios from 'axios';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+export function getApiBaseUrl(): string {
+  const override = localStorage.getItem('ff_api_url');
+  if (override && override.trim()) return override.trim().replace(/\/+$/, '');
+  return import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+}
 
 export const api = axios.create({
-  baseURL: API_BASE,
+  baseURL: getApiBaseUrl(),
   headers: { 'Content-Type': 'application/json' },
 });
 
 api.interceptors.request.use((config) => {
+  config.baseURL = getApiBaseUrl();
   const token = localStorage.getItem('ff_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -18,10 +23,16 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (error) => {
-    if (error.response?.status === 401 && !window.location.pathname.includes('/login')) {
+    const isHashRouter = import.meta.env.VITE_HASH_ROUTER === 'true';
+    const onLogin = window.location.pathname.includes('/login') || window.location.hash.includes('/login');
+    if (error.response?.status === 401 && !onLogin) {
       localStorage.removeItem('ff_token');
       localStorage.removeItem('ff_user');
-      window.location.href = '/login';
+      if (isHashRouter) {
+        window.location.hash = '#/login';
+      } else {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }

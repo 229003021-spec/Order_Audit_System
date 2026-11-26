@@ -99,6 +99,17 @@ npm run dev
 cd frontend && npm run build
 ```
 
+### Hosting from GitHub (GitHub Pages Frontend + Render Backend)
+GitHub Pages serves only static frontend assets; the FastAPI backend and PostgreSQL must run on a Python/Postgres host (a ready-to-use `render.yaml` Blueprint is included):
+
+1. **Deploy Backend + PostgreSQL from GitHub (Render):**
+   - Go to Render -> **New Blueprint** -> select `229003021-spec/Order-Audit-System` (`render.yaml` automatically creates `factoryflow-pg` PostgreSQL + `factoryflow-api` FastAPI, runs Alembic migrations, seeds benchmark data, and allows `https://229003021-spec.github.io` in CORS).
+   - Copy your Render backend URL, e.g. `https://factoryflow-api.onrender.com/api/v1`.
+2. **Enable GitHub Pages for Frontend:**
+   - In GitHub repo **Settings -> Variables -> Actions**, add repository variable `VITE_API_URL` = `https://factoryflow-api.onrender.com/api/v1` (you can also enter it directly on the Login page under **Backend Server URL**).
+   - In GitHub repo **Settings -> Pages**, set **Source** to **GitHub Actions**.
+   - The included `.github/workflows/deploy-pages.yml` builds and publishes the React PWA to `https://229003021-spec.github.io/Order-Audit-System/`.
+
 ### Database Backup & Restore (PostgreSQL)
 ```bash
 # Backup

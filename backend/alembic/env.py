@@ -3,7 +3,7 @@ import os
 from sqlalchemy import engine_from_config, pool
 from alembic import context
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_database_url
 from app.models import Base
 
 config = context.config
@@ -12,7 +12,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-db_url = os.environ.get("DATABASE_URL") or settings.DATABASE_URL
+db_url = normalize_database_url(os.environ.get("DATABASE_URL") or settings.DATABASE_URL)
 config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = Base.metadata

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { LoadingState } from './components/ui/LoadingState';
@@ -46,10 +46,17 @@ const RootRedirect: React.FC = () => {
   return <Navigate to="/dashboard" replace />;
 };
 
+const RouterWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+  import.meta.env.VITE_HASH_ROUTER === 'true' ? (
+    <HashRouter>{children}</HashRouter>
+  ) : (
+    <BrowserRouter>{children}</BrowserRouter>
+  );
+
 export const App: React.FC = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
-      <BrowserRouter>
+      <RouterWrapper>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<RootRedirect />} />
@@ -67,7 +74,7 @@ export const App: React.FC = () => (
           <Route path="/audit-logs" element={<ProtectedRoute roles={['AUDITOR', 'OWNER', 'ADMIN']}><AuditLogsPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute roles={['OWNER']}><SettingsPage /></ProtectedRoute>} />
         </Routes>
-      </BrowserRouter>
+      </RouterWrapper>
     </AuthProvider>
   </QueryClientProvider>
 );
