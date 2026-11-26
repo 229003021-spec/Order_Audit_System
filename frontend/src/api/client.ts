@@ -1,8 +1,14 @@
 import axios from 'axios';
 
+export function normalizeApiUrl(raw: string): string {
+  const clean = raw.trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  return clean.endsWith('/api/v1') ? clean : `${clean}/api/v1`;
+}
+
 export function getApiBaseUrl(): string {
   const override = localStorage.getItem('ff_api_url');
-  if (override && override.trim()) return override.trim().replace(/\/+$/, '');
+  if (override && override.trim()) return normalizeApiUrl(override);
   return import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 }
 

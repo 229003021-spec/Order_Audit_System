@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Factory, Lock, Server, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { getApiBaseUrl, getApiErrorMessage } from '../api/client';
+import { getApiBaseUrl, getApiErrorMessage, normalizeApiUrl } from '../api/client';
 import { UserRole } from '../types';
 
 const DEMO_ACCOUNTS: { username: string; label: string; role: UserRole }[] = [
@@ -39,9 +39,10 @@ export const LoginPage: React.FC = () => {
     apiUrlInput.includes('localhost');
 
   const saveApiUrl = () => {
-    const trimmed = apiUrlInput.trim().replace(/\/+$/, '');
-    if (trimmed) {
-      localStorage.setItem('ff_api_url', trimmed);
+    const normalized = normalizeApiUrl(apiUrlInput);
+    if (normalized) {
+      localStorage.setItem('ff_api_url', normalized);
+      setApiUrlInput(normalized);
     } else {
       localStorage.removeItem('ff_api_url');
     }
