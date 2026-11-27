@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   AlertTriangle,
   Boxes,
   ClipboardList,
   Factory,
   IndianRupee,
+  ShoppingBag,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -23,12 +25,14 @@ import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
 import { StatCard } from '../components/ui/StatCard';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { VarianceAlert } from '../components/ui/VarianceAlert';
-import { formatINR, formatNumber } from '../utils/format';
+import { formatINR, formatNumber, todayISO } from '../utils/format';
 
 export const OwnerDashboardPage: React.FC = () => {
+  const defaultEnd = todayISO() > '2026-11-30' ? todayISO() : '2026-11-30';
   const [startDate, setStartDate] = useState('2026-11-01');
-  const [endDate, setEndDate] = useState('2026-11-30');
+  const [endDate, setEndDate] = useState(defaultEnd);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['owner-dashboard', startDate, endDate],
@@ -46,7 +50,7 @@ export const OwnerDashboardPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white p-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-800">Operational & Financial Overview</h2>
-            <p className="text-xs text-slate-500">Live database-backed metrics across production, inventory, GST sales, and receivables</p>
+            <p className="text-xs text-slate-500">Live database-backed metrics across production, inventory, GST sales, purchases, and receivables</p>
           </div>
           <DateRangePicker
             startDate={startDate}
@@ -63,42 +67,42 @@ export const OwnerDashboardPage: React.FC = () => {
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <StatCard
-                title="Period / As-Of Sales"
-                value={formatINR(data.todays_sales)}
-                subtitle={`${data.todays_orders} orders on ${data.as_of_date}`}
+                title="Total Sales (Period)"
+                value={formatINR(data.total_sales ?? data.todays_sales)}
+                subtitle={`Today/As-Of: ${formatINR(data.todays_sales)} (${data.todays_orders} orders)`}
                 icon={<IndianRupee className="h-4 w-4" />}
                 tone="success"
               />
               <StatCard
-                title="Pending Approvals"
+                title="Total Purchases (Period)"
+                value={formatINR(data.total_purchases ?? '0.00')}
+                subtitle="Posted material receipts"
+                icon={<ShoppingBag className="h-4 w-4" />}
+              />
+              <StatCard
+                title="Pending Orders"
                 value={data.pending_approvals}
-                subtitle="Submitted orders awaiting review"
+                subtitle="Submitted orders awaiting approval"
                 icon={<ClipboardList className="h-4 w-4" />}
                 tone={data.pending_approvals > 0 ? 'warning' : 'default'}
               />
               <StatCard
-                title="Cost per Good Packet"
-                value={formatINR(data.latest_cost_per_packet)}
-                subtitle={`${data.production_runs_count} posted production runs`}
-                icon={<Factory className="h-4 w-4" />}
-              />
-              <StatCard
-                title="Customer Outstanding"
+                title="Outstanding Payments"
                 value={formatINR(data.customer_outstanding_balance)}
-                subtitle={`RM Value: ${formatINR(data.raw_material_stock_value)}`}
+                subtitle={`Cost/Packet: ${formatINR(data.latest_cost_per_packet)}`}
                 icon={<TrendingUp className="h-4 w-4" />}
                 tone={Number(data.customer_outstanding_balance) > 0 ? 'warning' : 'default'}
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <StatCard
-                title="Finished Goods On Hand"
-                value={`${formatNumber(data.finished_goods_stock_qty)} packets`}
+                title="Finished Goods Stock"
+                value={`${formatNumber(data.finished_goods_stock_qty)} pkt`}
                 icon={<Boxes className="h-4 w-4" />}
               />
               <StatCard
-                title="Raw Material Stock Value"
+                title="Raw Material Stock"
                 value={formatINR(data.raw_material_stock_value)}
                 icon={<Boxes className="h-4 w-4" />}
               />
@@ -107,6 +111,12 @@ export const OwnerDashboardPage: React.FC = () => {
                 value={formatINR(data.packaging_stock_value)}
                 subtitle={`${formatNumber(data.packaging_stock_qty)} pieces on hand`}
                 icon={<Boxes className="h-4 w-4" />}
+              />
+              <StatCard
+                title="Production Runs"
+                value={data.production_runs_count}
+                subtitle={`Latest packet cost: ${formatINR(data.latest_cost_per_packet)}`}
+                icon={<Factory className="h-4 w-4" />}
               />
             </div>
 
@@ -142,7 +152,7 @@ export const OwnerDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="rounded-lg border border-slate-200 bg-white p-4">
                 <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
                   <AlertTriangle className="h-4 w-4 text-red-600" />
@@ -181,6 +191,28 @@ export const OwnerDashboardPage: React.FC = () => {
                           <span className="ml-2 text-slate-400">({a.item_category})</span>
                         </div>
                         <span className="font-medium text-amber-700">Available: {a.available}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-4">
+                <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-blue-600" />
+                  Recent Transactions ({(data.recent_transactions || []).length})
+                </h3>
+                {(!data.recent_transactions || data.recent_transactions.length === 0) ? (
+                  <p className="text-xs text-slate-500">No recent transactions logged yet.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {data.recent_transactions.map((tx: any) => (
+                      <div key={tx.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-medium text-slate-800 truncate">{tx.entity_type} #{tx.entity_id}</div>
+                          <div className="text-[11px] text-slate-500">by {tx.username}</div>
+                        </div>
+                        <StatusBadge status={tx.action} />
                       </div>
                     ))}
                   </div>

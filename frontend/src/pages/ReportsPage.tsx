@@ -7,6 +7,7 @@ import { AppShell } from '../components/layout/AppShell';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
+import { todayISO } from '../utils/format';
 
 const REPORTS_META = [
   { key: 'sales_register', label: '1. Sales Register', prodAllowed: false },
@@ -32,12 +33,14 @@ export const ReportsPage: React.FC = () => {
   const isProd = user?.role_name === 'PRODUCTION';
   const availableReports = REPORTS_META.filter((r) => !isProd || r.prodAllowed);
 
+  const defaultEnd = todayISO() > '2026-11-30' ? todayISO() : '2026-11-30';
   const [selectedKey, setSelectedKey] = useState(availableReports[0].key);
   const [startDate, setStartDate] = useState('2026-11-01');
-  const [endDate, setEndDate] = useState('2026-11-30');
+  const [endDate, setEndDate] = useState(defaultEnd);
   const [customerId, setCustomerId] = useState('');
   const [productId, setProductId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [exportErr, setExportErr] = useState('');
 
   const { data: customers = [] } = useQuery<any[]>({
     queryKey: ['customers'],
@@ -62,16 +65,21 @@ export const ReportsPage: React.FC = () => {
   });
 
   const handleExport = async (format: 'csv' | 'xlsx' | 'pdf') => {
-    const res = await api.get(`/reports/${selectedKey}/export`, {
-      params: { format, ...filterParams },
-      responseType: 'blob',
-    });
-    const url = window.URL.createObjectURL(new Blob([res.data]));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${selectedKey}.${format}`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    try {
+      setExportErr('');
+      const res = await api.get(`/reports/${selectedKey}/export`, {
+        params: { format, ...filterParams },
+        responseType: 'blob',
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${selectedKey}.${format}`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportErr(getApiErrorMessage(err));
+    }
   };
 
   return (
@@ -134,6 +142,7 @@ export const ReportsPage: React.FC = () => {
             </div>
           </div>
 
+          {exportErr && <ErrorState message={exportErr} />}
           {isLoading && <LoadingState />}
           {error && <ErrorState message={getApiErrorMessage(error)} />}
 

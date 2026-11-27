@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudOff, RefreshCw, Send, Wifi, WifiOff } from 'lucide-react';
+import { CloudOff, Plus, RefreshCw, Send, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { api, getApiErrorMessage } from '../api/client';
 import { AppShell } from '../components/layout/AppShell';
 import { SearchInput } from '../components/ui/SearchInput';
@@ -14,12 +14,17 @@ import {
   saveOfflineOrder,
 } from '../utils/offlineOrders';
 
+interface LineDraft {
+  productId: number | '';
+  quantity: string;
+}
+
 export const SalesmanOrderPage: React.FC = () => {
   const qc = useQueryClient();
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | ''>('');
-  const [selectedProductId, setSelectedProductId] = useState<number | ''>('');
-  const [quantity, setQuantity] = useState('20');
+  const [lines, setLines] = useState<LineDraft[]>([{ productId: '', quantity: '20' }]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -99,8 +104,21 @@ export const SalesmanOrderPage: React.FC = () => {
   const createOrderMutation = useMutation({
     mutationFn: async () => {
       const cust = customers.find((c) => c.id === Number(selectedCustomerId));
-      const prod = products.find((p) => p.id === Number(selectedProductId));
-      if (!cust || !prod) throw new Error('Select both a customer and a product');
+      if (!cust) throw new Error('Select a customer');
+
+      const resolvedItems = lines.map((line) => {
+        const prod = products.find((p) => p.id === Number(line.productId));
+        if (!prod || Number(line.quantity) <= 0) {
+          throw new Error('Select valid products and positive quantities');
+        }
+        return {
+          product_id: prod.id,
+          product_name: prod.name,
+          quantity: line.quantity,
+          unit_code: prod.unit_code,
+          unit_price: prod.selling_price,
+        };
+      });
 
       const key = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -112,15 +130,7 @@ export const SalesmanOrderPage: React.FC = () => {
           customer_name: cust.name,
           order_date: todayISO(),
           notes,
-          items: [
-            {
-              product_id: prod.id,
-              product_name: prod.name,
-              quantity,
-              unit_code: prod.unit_code,
-              unit_price: prod.selling_price,
-            },
-          ],
+          items: resolvedItems,
           createdAt: new Date().toISOString(),
         });
         await loadDrafts();
@@ -133,7 +143,11 @@ export const SalesmanOrderPage: React.FC = () => {
         notes,
         idempotency_key: key,
         submit_immediately: true,
-        items: [{ product_id: prod.id, quantity, unit_code: prod.unit_code }],
+        items: resolvedItems.map((it) => ({
+          product_id: it.product_id,
+          quantity: it.quantity,
+          unit_code: it.unit_code,
+        })),
       });
       return { offline: false, order: res.data };
     },
@@ -145,6 +159,7 @@ export const SalesmanOrderPage: React.FC = () => {
         qc.invalidateQueries({ queryKey: ['my-orders'] });
       }
       setNotes('');
+      setLines([{ productId: '', quantity: '20' }]);
     },
     onError: (err) => setFeedback({ type: 'err', text: getApiErrorMessage(err) }),
   });
@@ -154,13 +169,17 @@ export const SalesmanOrderPage: React.FC = () => {
     c.state.toLowerCase().includes(customerSearch.toLowerCase())
   );
 
-  const selectedProduct = products.find((p) => p.id === Number(selectedProductId));
-  const estSubtotal = selectedProduct ? Number(selectedProduct.selling_price) * Number(quantity || 0) : 0;
+  const estSubtotal = lines.reduce((sum, line) => {
+    const prod = products.find((p) => p.id === Number(line.productId));
+    return sum + (prod ? Number(prod.selling_price) * Number(line.quantity || 0) : 0);
+  }, 0);
+
+  const hasValidLines = lines.length > 0 && lines.every((l) => l.productId && Number(l.quantity) > 0);
+  const visibleOrders = orders.filter((o) => statusFilter === 'ALL' || o.status === statusFilter);
 
   return (
     <AppShell title="Mobile Field Order Entry">
       <div className="max-w-3xl mx-auto space-y-6">
-        {/* Connectivity Banner */}
         <div
           className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-medium ${
             isOnline
@@ -195,7 +214,6 @@ export const SalesmanOrderPage: React.FC = () => {
           </div>
         )}
 
-        {/* Touch-friendly Order Entry Card */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
           <h2 className="text-base font-bold text-slate-900">New Customer Order</h2>
 
@@ -221,44 +239,62 @@ export const SalesmanOrderPage: React.FC = () => {
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">Product</label>
-            <select
-              value={selectedProductId}
-              onChange={(e) => setSelectedProductId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">-- Choose Product --</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {formatINR(p.selling_price)} / {p.unit_code}
-                </option>
-              ))}
-            </select>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold uppercase text-slate-600">Products & Quantities</label>
+              <button
+                type="button"
+                onClick={() => setLines((prev) => [...prev, { productId: '', quantity: '10' }])}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Product
+              </button>
+            </div>
+            {lines.map((line, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                <select
+                  value={line.productId}
+                  onChange={(e) => {
+                    const next = [...lines];
+                    next[idx].productId = e.target.value ? Number(e.target.value) : '';
+                    setLines(next);
+                  }}
+                  className="col-span-7 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                >
+                  <option value="">-- Choose Product --</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {formatINR(p.selling_price)} / {p.unit_code}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={line.quantity}
+                  onChange={(e) => {
+                    const next = [...lines];
+                    next[idx].quantity = e.target.value;
+                    setLines(next);
+                  }}
+                  className="col-span-4 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={lines.length === 1}
+                  onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                  className="col-span-1 flex justify-center text-slate-400 hover:text-red-600 disabled:opacity-30"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
-                Quantity ({selectedProduct?.unit_code || 'packets'})
-              </label>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-3 text-lg font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 flex flex-col justify-center">
-              <span className="text-xs text-slate-500">Order Subtotal (Excl. GST)</span>
-              <span className="text-xl font-bold text-slate-900">{formatINR(estSubtotal)}</span>
-              {selectedProduct && (
-                <span className="text-[11px] text-slate-500">+{selectedProduct.gst_rate}% GST on invoicing</span>
-              )}
-            </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 flex items-center justify-between">
+            <span className="text-xs text-slate-500">Order Subtotal (Excl. GST)</span>
+            <span className="text-xl font-bold text-slate-900">{formatINR(estSubtotal)}</span>
           </div>
 
           <div>
@@ -274,7 +310,7 @@ export const SalesmanOrderPage: React.FC = () => {
 
           <button
             type="button"
-            disabled={createOrderMutation.isPending || !selectedCustomerId || !selectedProductId}
+            disabled={createOrderMutation.isPending || !selectedCustomerId || !hasValidLines}
             onClick={() => createOrderMutation.mutate()}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3.5 text-base font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
@@ -283,7 +319,6 @@ export const SalesmanOrderPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Offline Queue */}
         {offlineDrafts.length > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
@@ -304,11 +339,24 @@ export const SalesmanOrderPage: React.FC = () => {
           </div>
         )}
 
-        {/* Order History */}
         <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900">My Order History ({orders.length})</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">My Order History ({visibleOrders.length})</h3>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="SUBMITTED">SUBMITTED</option>
+              <option value="APPROVED">APPROVED</option>
+              <option value="INVOICED">INVOICED</option>
+              <option value="DISPATCHED">DISPATCHED</option>
+              <option value="REJECTED">REJECTED</option>
+            </select>
+          </div>
           <div className="divide-y divide-slate-100">
-            {orders.map((ord) => (
+            {visibleOrders.map((ord) => (
               <div key={ord.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-sm font-semibold text-slate-900">
