@@ -409,6 +409,12 @@ def build_report(
         rows = []
         for r in q.order_by(ProductionRun.production_date.desc(), ProductionRun.id.desc()).all():
             damaged_pkg = sum((Decimal(iss.damaged_qty) for iss in r.material_issues if iss.item_category == "PACKAGING_MATERIAL"), Decimal("0"))
+            planned_qty = Decimal(r.planned_output_qty or 0)
+            wastage_pct = (
+                (Decimal(r.scrap_wastage_qty or 0) / planned_qty * Decimal("100")).quantize(Decimal("0.01"))
+                if planned_qty > Decimal("0")
+                else Decimal("0.00")
+            )
             rows.append(
                 {
                     "source_type": "ProductionRun",
@@ -419,6 +425,7 @@ def build_report(
                     "planned_output": str(r.planned_output_qty),
                     "good_output": str(r.actual_good_output_qty),
                     "scrap_wastage": str(r.scrap_wastage_qty),
+                    "wastage_pct": f"{wastage_pct}%",
                     "damaged_packaging": str(damaged_pkg),
                     "yield_variance_pct": f"{r.yield_variance_pct}%",
                     "variance_alert": r.variance_alert_summary or "None",
@@ -429,7 +436,7 @@ def build_report(
             "title": "Yield and Wastage Report",
             "columns": [
                 "run_number", "production_date", "product_name", "planned_output",
-                "good_output", "scrap_wastage", "damaged_packaging", "yield_variance_pct", "variance_alert",
+                "good_output", "scrap_wastage", "wastage_pct", "damaged_packaging", "yield_variance_pct", "variance_alert",
             ],
             "rows": rows,
         }, start_date, end_date)

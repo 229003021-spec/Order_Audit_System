@@ -1,7 +1,14 @@
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _validate_email_str(v: str) -> str:
+    cleaned = v.strip().lower()
+    if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1] or " " in cleaned:
+        raise ValueError("Invalid email address")
+    return cleaned
 
 
 class ORMModel(BaseModel):
@@ -14,6 +21,12 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class RoleOut(ORMModel):
+    id: int
+    name: str
+    description: Optional[str] = None
+
+
 class UserOut(ORMModel):
     id: int
     username: str
@@ -21,6 +34,59 @@ class UserOut(ORMModel):
     full_name: str
     role_name: str
     is_active: bool
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    email: str = Field(min_length=5, max_length=128)
+    full_name: str = Field(min_length=2, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+    role_name: str
+    is_active: bool = True
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if " " in cleaned or not cleaned.replace("_", "").replace("-", "").replace(".", "").isalnum():
+            raise ValueError("Username must contain only letters, digits, '_', '-', or '.'")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _validate_email_str(v)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters")
+        return cleaned
+
+
+class UserUpdate(BaseModel):
+    email: Optional[str] = Field(default=None, min_length=5, max_length=128)
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    role_name: Optional[str] = None
+    is_active: Optional[bool] = None
+    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_email_str(v) if v is not None else None
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters")
+        return cleaned
 
 
 class TokenResponse(BaseModel):
@@ -59,10 +125,27 @@ class BusinessSettingOut(ORMModel):
     allow_backorder: bool
 
 
+class GstRateCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    rate_percent: Decimal = Field(ge=0, le=28)
+    hsn_code: Optional[str] = None
+    description: Optional[str] = None
+    is_active: bool = True
+
+
+class GstRateUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    rate_percent: Optional[Decimal] = Field(default=None, ge=0, le=28)
+    hsn_code: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
 class ProductCreate(BaseModel):
     name: str
     sku: str
     category_id: Optional[int] = None
+    gst_rate_id: Optional[int] = None
     pack_size_label: str = "200 g"
     pack_weight_grams: Decimal = Decimal("200")
     packets_per_carton: int = 20
@@ -75,6 +158,7 @@ class ProductCreate(BaseModel):
 
 class ProductUpdate(BaseModel):
     name: Optional[str] = None
+    gst_rate_id: Optional[int] = None
     pack_size_label: Optional[str] = None
     packets_per_carton: Optional[int] = None
     selling_price: Optional[Decimal] = None

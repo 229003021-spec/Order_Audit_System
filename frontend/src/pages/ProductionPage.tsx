@@ -27,9 +27,13 @@ export const ProductionPage: React.FC = () => {
   const [errMsg, setErrMsg] = useState('');
 
   const [productId, setProductId] = useState('');
+  const [bomId, setBomId] = useState('');
   const [multiplier, setMultiplier] = useState('1');
   const [goodOutput, setGoodOutput] = useState('200');
   const [scrapQty, setScrapQty] = useState('0');
+  const [labourCost, setLabourCost] = useState('');
+  const [gasPowerCost, setGasPowerCost] = useState('');
+  const [runIdemKey, setRunIdemKey] = useState(() => `prd-${Date.now()}`);
   const [consumptions, setConsumptions] = useState<any[]>([]);
 
   const { data: runs = [], isLoading } = useQuery<any[]>({
@@ -52,36 +56,77 @@ export const ProductionPage: React.FC = () => {
     queryFn: async () => (await api.get('/boms')).data,
   });
 
-  const onSelectProduct = (pidStr: string) => {
-    setProductId(pidStr);
-    const activeBom = boms.find((b) => b.product_id === Number(pidStr) && b.is_active);
-    if (activeBom) {
-      setGoodOutput(String(Number(activeBom.expected_output_qty) * Number(multiplier || 1)));
-      setConsumptions(
-        activeBom.items.map((it: any) => ({
+  const productBoms = boms.filter((b) => b.product_id === Number(productId));
+
+  const applyBomSelection = (chosenBom: any | undefined, multValue: string) => {
+    const m = Math.max(Number(multValue) || 1, 0.01);
+    if (!chosenBom) {
+      setBomId('');
+      setConsumptions([]);
+      return;
+    }
+    setBomId(String(chosenBom.id));
+    setGoodOutput(String(Number(chosenBom.expected_output_qty) * m));
+    setConsumptions(
+      chosenBom.items.map((it: any) => {
+        const expected = Number(it.standard_quantity) * m;
+        return {
           item_category: it.item_category,
           item_id: it.item_id,
           item_name: it.item_name,
           unit_code: it.unit_code,
-          actual_qty: String(Number(it.standard_quantity) * Number(multiplier || 1)),
+          expected_qty: String(expected),
+          actual_qty: String(expected),
           damaged_qty: '0',
-        }))
-      );
-    } else {
-      setConsumptions([]);
+        };
+      })
+    );
+  };
+
+  const onSelectProduct = (pidStr: string) => {
+    setProductId(pidStr);
+    const matching = boms.filter((b) => b.product_id === Number(pidStr));
+    const preferred = matching.find((b) => b.is_active) || matching[0];
+    applyBomSelection(preferred, multiplier);
+  };
+
+  const onSelectBom = (chosenBomId: string) => {
+    const found = productBoms.find((b) => String(b.id) === chosenBomId);
+    applyBomSelection(found, multiplier);
+  };
+
+  const onMultiplierChange = (val: string) => {
+    setMultiplier(val);
+    const found = productBoms.find((b) => String(b.id) === bomId);
+    if (found) {
+      applyBomSelection(found, val);
     }
   };
 
+  const openNewRunModal = () => {
+    setErrMsg('');
+    setRunIdemKey(`prd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    setOpenRunModal(true);
+  };
+
   const createRunMutation = useMutation({
-    mutationFn: async () =>
-      (
+    mutationFn: async () => {
+      const expenses: { expense_type: string; description: string; amount: string }[] = [];
+      if (Number(labourCost) > 0) {
+        expenses.push({ expense_type: 'LABOUR', description: 'Production Labour', amount: labourCost });
+      }
+      if (Number(gasPowerCost) > 0) {
+        expenses.push({ expense_type: 'GAS_POWER', description: 'Gas & Electricity', amount: gasPowerCost });
+      }
+      return (
         await api.post('/production/runs', {
           product_id: Number(productId),
+          bom_id: bomId ? Number(bomId) : undefined,
           batch_multiplier: multiplier,
           production_date: todayISO(),
           actual_good_output_qty: goodOutput,
           scrap_wastage_qty: scrapQty,
-          idempotency_key: `prd-${Date.now()}`,
+          idempotency_key: runIdemKey,
           material_consumptions: consumptions.map((c) => ({
             item_category: c.item_category,
             item_id: c.item_id,
@@ -89,15 +134,20 @@ export const ProductionPage: React.FC = () => {
             damaged_qty: c.damaged_qty || '0',
             unit_code: c.unit_code,
           })),
+          expenses: expenses.length > 0 ? expenses : undefined,
           post_immediately: true,
         })
-      ).data,
+      ).data;
+    },
     onSuccess: () => {
       setOpenRunModal(false);
       setErrMsg('');
+      setLabourCost('');
+      setGasPowerCost('');
       qc.invalidateQueries({ queryKey: ['production-runs'] });
       qc.invalidateQueries({ queryKey: ['production-costing'] });
       qc.invalidateQueries({ queryKey: ['inventory-summary'] });
+      qc.invalidateQueries({ queryKey: ['stock-ledger'] });
     },
     onError: (err) => setErrMsg(getApiErrorMessage(err)),
   });
@@ -129,9 +179,13 @@ export const ProductionPage: React.FC = () => {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['production-runs'] });
       qc.invalidateQueries({ queryKey: ['inventory-summary'] });
+      qc.invalidateQueries({ queryKey: ['stock-ledger'] });
     },
     onError: (err) => setErrMsg(getApiErrorMessage(err)),
   });
+
+  const selectedBomObj = productBoms.find((b) => String(b.id) === bomId);
+  const plannedOutputPreview = selectedBomObj ? Number(selectedBomObj.expected_output_qty) * (Number(multiplier) || 1) : 0;
 
   return (
     <AppShell title="Production Runs & Costing">
@@ -140,7 +194,7 @@ export const ProductionPage: React.FC = () => {
           <p className="text-xs text-slate-500">Atomic BOM-based production posting with material & yield variance checks (±3% tolerance)</p>
           {canEdit && (
             <button
-              onClick={() => setOpenRunModal(true)}
+              onClick={openNewRunModal}
               className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" />
@@ -193,14 +247,14 @@ export const ProductionPage: React.FC = () => {
                   <VarianceAlert variancePct={r.yield_variance_pct} summary={r.variance_alert_summary} />
                 )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
                   <div className="rounded bg-slate-50 p-2.5">
                     <div className="text-slate-500">Planned / Good Output</div>
                     <div className="font-bold text-slate-900 mt-0.5">{r.planned_output_qty} / {r.actual_good_output_qty} pkt</div>
                   </div>
                   <div className="rounded bg-slate-50 p-2.5">
-                    <div className="text-slate-500">Yield Variance</div>
-                    <div className="font-bold text-slate-900 mt-0.5">{r.yield_variance_pct}%</div>
+                    <div className="text-slate-500">Yield Var / Wastage</div>
+                    <div className="font-bold text-slate-900 mt-0.5">{r.yield_variance_pct}% / {r.wastage_pct ?? '0.00'}%</div>
                   </div>
                   <div className="rounded bg-slate-50 p-2.5">
                     <div className="text-slate-500">RM + Pkg Cost</div>
@@ -258,10 +312,10 @@ export const ProductionPage: React.FC = () => {
       </div>
 
       {/* Create Run Modal */}
-      <Modal open={openRunModal} onClose={() => setOpenRunModal(false)} title="Record Production Run" maxWidth="max-w-2xl">
+      <Modal open={openRunModal} onClose={() => setOpenRunModal(false)} title="Record Production Run" maxWidth="max-w-3xl">
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="lg:col-span-2">
               <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Product</label>
               <select value={productId} onChange={(e) => onSelectProduct(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm">
                 <option value="">Select product...</option>
@@ -269,21 +323,57 @@ export const ProductionPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Good Output (pkt)</label>
+              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">BOM Version</label>
+              <select value={bomId} onChange={(e) => onSelectBom(e.target.value)} disabled={!productId} className="w-full rounded border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100">
+                <option value="">Select BOM...</option>
+                {productBoms.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.version}{b.is_active ? ' (Active)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Batches (×)</label>
+              <input type="number" step="0.25" min="0.25" value={multiplier} onChange={(e) => onMultiplierChange(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Planned Output</label>
+              <input type="text" readOnly value={plannedOutputPreview ? `${plannedOutputPreview} pkt` : '-'} className="w-full rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Actual Good (pkt)</label>
               <input type="number" value={goodOutput} onChange={(e) => setGoodOutput(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
             </div>
             <div>
               <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Scrap / Wastage</label>
               <input type="number" value={scrapQty} onChange={(e) => setScrapQty(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
             </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Labour Cost (₹)</label>
+              <input type="number" step="0.01" min="0" value={labourCost} onChange={(e) => setLabourCost(e.target.value)} placeholder="0.00" className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Gas & Power (₹)</label>
+              <input type="number" step="0.01" min="0" value={gasPowerCost} onChange={(e) => setGasPowerCost(e.target.value)} placeholder="0.00" className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+            </div>
           </div>
 
           {consumptions.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold uppercase text-slate-600">Actual Material Consumption</div>
+              <div className="grid grid-cols-4 gap-2 text-[11px] font-semibold uppercase text-slate-500">
+                <span>Material</span>
+                <span>Expected BOM Qty</span>
+                <span>Actual Issued</span>
+                <span>Damaged Qty</span>
+              </div>
               {consumptions.map((c, idx) => (
-                <div key={`${c.item_category}-${c.item_id}`} className="grid grid-cols-3 gap-2 items-center text-xs">
+                <div key={`${c.item_category}-${c.item_id}`} className="grid grid-cols-4 gap-2 items-center text-xs">
                   <span className="font-medium text-slate-800">{c.item_name} ({c.unit_code})</span>
+                  <span className="text-slate-600">{c.expected_qty} {c.unit_code}</span>
                   <input
                     type="number"
                     step="0.01"
@@ -316,11 +406,11 @@ export const ProductionPage: React.FC = () => {
           <div className="flex justify-end gap-2">
             <button onClick={() => setOpenRunModal(false)} className="rounded border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
             <button
-              disabled={!productId || createRunMutation.isPending}
+              disabled={!productId || !bomId || createRunMutation.isPending}
               onClick={() => createRunMutation.mutate()}
               className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
             >
-              Post Production Run
+              {createRunMutation.isPending ? 'Posting...' : 'Post Production Run'}
             </button>
           </div>
         </div>

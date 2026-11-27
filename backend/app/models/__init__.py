@@ -3,6 +3,7 @@ from app.models.auth import Role, User
 from app.models.masters import (
     BusinessSetting,
     Customer,
+    GstRate,
     PackagingMaterial,
     PriceList,
     Product,
@@ -31,6 +32,7 @@ __all__ = [
     "User",
     "BusinessSetting",
     "Unit",
+    "GstRate",
     "ProductCategory",
     "Product",
     "RawMaterial",

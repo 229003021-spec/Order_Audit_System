@@ -1,3 +1,4 @@
+from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,13 @@ router = APIRouter(prefix="/production", tags=["Production"])
 
 
 def _serialize_run(db: Session, r: ProductionRun) -> dict:
+    planned = Decimal(r.planned_output_qty or 0)
+    scrap = Decimal(r.scrap_wastage_qty or 0)
+    wastage_pct = (
+        (scrap / planned * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if planned > Decimal("0")
+        else Decimal("0.00")
+    )
     return {
         "id": r.id,
         "run_number": r.run_number,
@@ -30,6 +38,7 @@ def _serialize_run(db: Session, r: ProductionRun) -> dict:
         "planned_output_qty": str(r.planned_output_qty),
         "actual_good_output_qty": str(r.actual_good_output_qty),
         "scrap_wastage_qty": str(r.scrap_wastage_qty),
+        "wastage_pct": str(wastage_pct),
         "yield_variance_pct": str(r.yield_variance_pct),
         "has_variance_alert": r.has_variance_alert,
         "variance_alert_summary": r.variance_alert_summary,

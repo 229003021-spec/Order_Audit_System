@@ -9,11 +9,30 @@ export interface User {
   is_active: boolean;
 }
 
+export interface RoleOption {
+  id: number;
+  name: UserRole;
+  description: string | null;
+}
+
+export interface GstRate {
+  id: number;
+  name: string;
+  rate_percent: string;
+  cgst_percent: string;
+  sgst_percent: string;
+  igst_percent: string;
+  hsn_code: string | null;
+  description: string | null;
+  is_active: boolean;
+}
+
 export interface Product {
   id: number;
   name: string;
   sku: string;
   category_id: number | null;
+  gst_rate_id: number | null;
   pack_size_label: string;
   pack_weight_grams: string;
   packets_per_carton: number;

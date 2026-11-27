@@ -17,6 +17,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { MastersPage } from './pages/MastersPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { UsersPage } from './pages/UsersPage';
 import { UserRole } from './types';
 
 const queryClient = new QueryClient();
@@ -72,6 +73,7 @@ export const App: React.FC = () => (
           <Route path="/masters" element={<ProtectedRoute roles={['ADMIN', 'OWNER', 'PRODUCTION', 'AUDITOR']}><MastersPage /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute roles={['AUDITOR', 'OWNER', 'ADMIN', 'PRODUCTION']}><ReportsPage /></ProtectedRoute>} />
           <Route path="/audit-logs" element={<ProtectedRoute roles={['AUDITOR', 'OWNER', 'ADMIN']}><AuditLogsPage /></ProtectedRoute>} />
+          <Route path="/users" element={<ProtectedRoute roles={['ADMIN', 'OWNER', 'AUDITOR']}><UsersPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute roles={['OWNER']}><SettingsPage /></ProtectedRoute>} />
         </Routes>
       </RouterWrapper>

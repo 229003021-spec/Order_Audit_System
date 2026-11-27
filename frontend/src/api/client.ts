@@ -14,6 +14,7 @@ export function getApiBaseUrl(): string {
 
 export const api = axios.create({
   baseURL: getApiBaseUrl(),
+  timeout: 12000,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -46,6 +47,9 @@ api.interceptors.response.use(
 
 export function getApiErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
+    if (err.code === 'ECONNABORTED' || !err.response) {
+      return `Cannot reach backend server at ${getApiBaseUrl()}. Make sure the FastAPI backend is running.`;
+    }
     return err.response?.data?.detail || err.message || 'Request failed';
   }
   if (err instanceof Error) return err.message;

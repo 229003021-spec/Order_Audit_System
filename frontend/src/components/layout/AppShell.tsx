@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   ShoppingCart,
   Truck,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -42,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/masters', label: 'Master Data', icon: <FileText className="h-4 w-4" />, roles: ['ADMIN', 'OWNER', 'PRODUCTION', 'AUDITOR'] },
   { to: '/reports', label: 'Reports & Exports', icon: <FileSpreadsheet className="h-4 w-4" />, roles: ['AUDITOR', 'OWNER', 'ADMIN', 'PRODUCTION'] },
   { to: '/audit-logs', label: 'Audit Trail', icon: <ShieldAlert className="h-4 w-4" />, roles: ['AUDITOR', 'OWNER', 'ADMIN'] },
+  { to: '/users', label: 'User Management', icon: <Users className="h-4 w-4" />, roles: ['ADMIN', 'OWNER', 'AUDITOR'] },
   { to: '/settings', label: 'Settings', icon: <Settings className="h-4 w-4" />, roles: ['OWNER'] },
 ];
 

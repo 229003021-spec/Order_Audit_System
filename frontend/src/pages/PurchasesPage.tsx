@@ -18,7 +18,9 @@ export const PurchasesPage: React.FC = () => {
 
   const [openModal, setOpenModal] = useState(false);
   const [supplierId, setSupplierId] = useState('');
-  const [rawId, setRawId] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState(todayISO());
+  const [itemCategory, setItemCategory] = useState<'RAW_MATERIAL' | 'PACKAGING_MATERIAL'>('RAW_MATERIAL');
+  const [itemId, setItemId] = useState('');
   const [qty, setQty] = useState('10');
   const [unitCode, setUnitCode] = useState('kg');
   const [rate, setRate] = useState('45');
@@ -40,18 +42,29 @@ export const PurchasesPage: React.FC = () => {
     queryFn: async () => (await api.get('/masters/raw-materials')).data,
   });
 
+  const { data: pkgMaterials = [] } = useQuery<any[]>({
+    queryKey: ['pkg-materials'],
+    queryFn: async () => (await api.get('/masters/packaging-materials')).data,
+  });
+
+  const onCategoryChange = (nextCat: 'RAW_MATERIAL' | 'PACKAGING_MATERIAL') => {
+    setItemCategory(nextCat);
+    setItemId('');
+    setUnitCode(nextCat === 'RAW_MATERIAL' ? 'kg' : 'piece');
+  };
+
   const createPurchase = useMutation({
     mutationFn: async () =>
       (
         await api.post('/purchases', {
           supplier_id: Number(supplierId),
-          purchase_date: todayISO(),
+          purchase_date: purchaseDate,
           reference_number: refNo || undefined,
           post_immediately: true,
           items: [
             {
-              item_category: 'RAW_MATERIAL',
-              item_id: Number(rawId),
+              item_category: itemCategory,
+              item_id: Number(itemId),
               quantity: qty,
               unit_code: unitCode,
               unit_rate: rate,
@@ -62,8 +75,11 @@ export const PurchasesPage: React.FC = () => {
     onSuccess: () => {
       setOpenModal(false);
       setErrMsg('');
+      setItemId('');
+      setRefNo('');
       qc.invalidateQueries({ queryKey: ['purchases'] });
       qc.invalidateQueries({ queryKey: ['inventory-summary'] });
+      qc.invalidateQueries({ queryKey: ['stock-ledger'] });
     },
     onError: (err) => setErrMsg(getApiErrorMessage(err)),
   });
@@ -77,6 +93,9 @@ export const PurchasesPage: React.FC = () => {
     { key: 'tot', header: 'Total', align: 'right', render: (r) => <span className="font-semibold">{formatINR(r.total_amount)}</span> },
     { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
   ];
+
+  const materialOptions = itemCategory === 'RAW_MATERIAL' ? rawMaterials : pkgMaterials;
+  const unitOptions = itemCategory === 'RAW_MATERIAL' ? ['kg', 'g', 'litre', 'ml'] : ['piece', 'packet', 'carton'];
 
   return (
     <AppShell title="Purchases & Material Receipts">
@@ -97,30 +116,47 @@ export const PurchasesPage: React.FC = () => {
         {isLoading ? <LoadingState /> : <DataTable columns={columns} data={purchases} rowKey={(r) => r.id} />}
       </div>
 
-      <Modal open={openModal} onClose={() => setOpenModal(false)} title="Record Raw Material Purchase" maxWidth="max-w-md">
+      <Modal open={openModal} onClose={() => setOpenModal(false)} title="Record Material Purchase" maxWidth="max-w-md">
         <div className="space-y-3">
-          <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm">
-            <option value="">Select supplier...</option>
-            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <div className="grid grid-cols-2 gap-2">
+            <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="rounded border border-slate-300 px-3 py-2 text-sm">
+              <option value="">Select supplier...</option>
+              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+
+          <select value={itemCategory} onChange={(e) => onCategoryChange(e.target.value as any)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm">
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="PACKAGING_MATERIAL">Packaging Material</option>
           </select>
-          <select value={rawId} onChange={(e) => setRawId(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm">
-            <option value="">Select raw material...</option>
-            {rawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name} ({rm.display_unit_code})</option>)}
+
+          <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-2 text-sm">
+            <option value="">Select {itemCategory === 'RAW_MATERIAL' ? 'raw material' : 'packaging material'}...</option>
+            {materialOptions.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.display_unit_code || m.base_unit_code})
+              </option>
+            ))}
           </select>
+
           <div className="grid grid-cols-3 gap-2">
             <input type="number" step="0.01" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" className="rounded border border-slate-300 px-2.5 py-2 text-sm" />
             <select value={unitCode} onChange={(e) => setUnitCode(e.target.value)} className="rounded border border-slate-300 px-2.5 py-2 text-sm">
-              <option value="kg">kg</option>
-              <option value="g">g</option>
-              <option value="litre">litre</option>
-              <option value="ml">ml</option>
+              {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
-            <input type="number" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Rate" className="rounded border border-slate-300 px-2.5 py-2 text-sm" />
+            <input type="number" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Rate (INR)" className="rounded border border-slate-300 px-2.5 py-2 text-sm" />
           </div>
           <input type="text" value={refNo} onChange={(e) => setRefNo(e.target.value)} placeholder="Supplier Invoice Ref #" className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
           <div className="flex justify-end gap-2">
             <button onClick={() => setOpenModal(false)} className="rounded border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-            <button onClick={() => createPurchase.mutate()} className="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">Post Purchase</button>
+            <button
+              disabled={!supplierId || !itemId || createPurchase.isPending}
+              onClick={() => createPurchase.mutate()}
+              className="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {createPurchase.isPending ? 'Posting...' : 'Post Purchase'}
+            </button>
           </div>
         </div>
       </Modal>

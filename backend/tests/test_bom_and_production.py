@@ -122,3 +122,67 @@ def test_production_rollback_on_mid_transaction_failure(seeded_base):
     # Verify flour and FG stocks are completely untouched after rollback
     assert get_current_stock_base(db, "RAW_MATERIAL", refs["flour_id"]) == flour_before
     assert get_current_stock_base(db, "FINISHED_GOOD", refs["product_id"]) == fg_before
+
+
+def test_packaging_purchase_and_production_run_api_expenses_wastage(client, seeded_base):
+    from tests.conftest import login_token
+
+    db, refs = seeded_base
+    admin_hdrs = login_token(client, "admin")
+    prod_hdrs = login_token(client, "production")
+
+    # 1. Record packaging material purchase via API
+    po_resp = client.post(
+        "/api/v1/purchases",
+        headers=admin_hdrs,
+        json={
+            "supplier_id": refs["supplier_id"],
+            "purchase_date": "2026-11-02",
+            "reference_number": "PKG-INV-1",
+            "post_immediately": True,
+            "items": [
+                {
+                    "item_category": "PACKAGING_MATERIAL",
+                    "item_id": refs["pouch_id"],
+                    "quantity": "100",
+                    "unit_code": "piece",
+                    "unit_rate": "3.00",
+                }
+            ],
+        },
+    )
+    assert po_resp.status_code == 201, po_resp.text
+    assert get_current_stock_base(db, "PACKAGING_MATERIAL", refs["pouch_id"]) == Decimal("600.0000")
+
+    # 2. Submit production run via API with explicit bom_id, inline expenses, and scrap wastage
+    run_payload = {
+        "product_id": refs["product_id"],
+        "bom_id": refs["bom_id"],
+        "batch_multiplier": "1",
+        "production_date": "2026-11-02",
+        "actual_good_output_qty": "190",
+        "scrap_wastage_qty": "10",
+        "idempotency_key": "api-run-retry-1",
+        "material_consumptions": [
+            {"item_category": "RAW_MATERIAL", "item_id": refs["flour_id"], "actual_qty": "40", "unit_code": "kg"},
+            {"item_category": "RAW_MATERIAL", "item_id": refs["oil_id"], "actual_qty": "10", "unit_code": "litre"},
+            {"item_category": "RAW_MATERIAL", "item_id": refs["spice_id"], "actual_qty": "1.2", "unit_code": "kg"},
+            {"item_category": "PACKAGING_MATERIAL", "item_id": refs["pouch_id"], "actual_qty": "190", "damaged_qty": "2", "unit_code": "piece"},
+            {"item_category": "PACKAGING_MATERIAL", "item_id": refs["carton_id"], "actual_qty": "10", "unit_code": "piece"},
+        ],
+        "expenses": [
+            {"expense_type": "LABOUR", "description": "Shift Labour", "amount": "1200"},
+            {"expense_type": "GAS_POWER", "description": "Gas & Electricity", "amount": "600"},
+        ],
+        "post_immediately": True,
+    }
+    run_resp = client.post("/api/v1/production/runs", headers=prod_hdrs, json=run_payload)
+    assert run_resp.status_code == 201, run_resp.text
+    run_data = run_resp.json()
+    assert run_data["wastage_pct"] == "5.00"
+    assert run_data["labour_cost"] == "1200.00"
+    assert run_data["overhead_cost"] == "600.00"
+
+    # 3. Retrying with same idempotency_key is rejected without double-deduction
+    retry_resp = client.post("/api/v1/production/runs", headers=prod_hdrs, json=run_payload)
+    assert retry_resp.status_code == 409

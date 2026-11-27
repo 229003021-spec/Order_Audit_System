@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { User } from '../types';
 
@@ -19,9 +19,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('ff_token'));
   const [loading, setLoading] = useState<boolean>(!!localStorage.getItem('ff_token'));
+  const skipNextVerifyRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!token) {
+      setLoading(false);
+      return;
+    }
+    if (skipNextVerifyRef.current) {
+      skipNextVerifyRef.current = false;
       setLoading(false);
       return;
     }
@@ -42,6 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (username: string, password: string): Promise<User> => {
     const res = await api.post<{ access_token: string; user: User }>('/auth/login', { username, password });
+    skipNextVerifyRef.current = true;
     localStorage.setItem('ff_token', res.data.access_token);
     localStorage.setItem('ff_user', JSON.stringify(res.data.user));
     setToken(res.data.access_token);
@@ -50,6 +57,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    if (localStorage.getItem('ff_token')) {
+      api.post('/auth/logout').catch(() => {});
+    }
     localStorage.removeItem('ff_token');
     localStorage.removeItem('ff_user');
     setToken(null);

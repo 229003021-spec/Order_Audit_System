@@ -44,6 +44,19 @@ class ProductCategory(Base, TimestampMixin, SoftDeleteMixin):
     products: Mapped[list["Product"]] = relationship("Product", back_populates="category")
 
 
+class GstRate(Base, TimestampMixin, SoftDeleteMixin, AuditActorMixin):
+    __tablename__ = "gst_rates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    rate_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    cgst_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    sgst_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    igst_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    hsn_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class Product(Base, TimestampMixin, SoftDeleteMixin, AuditActorMixin):
     __tablename__ = "products"
 
@@ -51,6 +64,7 @@ class Product(Base, TimestampMixin, SoftDeleteMixin, AuditActorMixin):
     name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
     sku: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     category_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("product_categories.id"), nullable=True)
+    gst_rate_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("gst_rates.id"), nullable=True)
     pack_size_label: Mapped[str] = mapped_column(String(64), nullable=False, default="200 g")
     pack_weight_grams: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False, default=Decimal("200.000"))
     packets_per_carton: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
@@ -61,6 +75,7 @@ class Product(Base, TimestampMixin, SoftDeleteMixin, AuditActorMixin):
     reorder_level: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("50.0000"))
 
     category: Mapped["ProductCategory | None"] = relationship("ProductCategory", back_populates="products")
+    gst_slab: Mapped["GstRate | None"] = relationship("GstRate")
     unit: Mapped["Unit"] = relationship("Unit")
 
 

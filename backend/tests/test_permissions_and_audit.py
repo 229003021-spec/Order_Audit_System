@@ -56,3 +56,91 @@ def test_role_based_permissions_and_audit_logs(client, db_session):
     assert "DISPATCH_POSTED" in actions
     assert "PAYMENT_RECORDED" in actions
     assert "SETTINGS_UPDATED" in actions
+
+
+def test_user_management_crud_rbac_and_logout_audit(client, seeded_base):
+    salesman_hdrs = login_token(client, "salesman_a")
+    prod_hdrs = login_token(client, "production")
+    auditor_hdrs = login_token(client, "auditor")
+    admin_hdrs = login_token(client, "admin")
+    owner_hdrs = login_token(client, "owner")
+
+    # 1. Roles endpoint only available to ADMIN and OWNER
+    assert client.get("/api/v1/auth/roles", headers=salesman_hdrs).status_code == 403
+    assert client.get("/api/v1/auth/roles", headers=auditor_hdrs).status_code == 403
+    roles_resp = client.get("/api/v1/auth/roles", headers=admin_hdrs)
+    assert roles_resp.status_code == 200
+    assert len(roles_resp.json()) == 5
+
+    # 2. Non-admin roles cannot create or update users (AUDITOR is read-only)
+    create_payload = {
+        "username": "salesman_c",
+        "email": "salesman_c@factoryflow.in",
+        "full_name": "Salesman C",
+        "password": "Password@123",
+        "role_name": "SALESMAN",
+        "is_active": True,
+    }
+    for hdrs in (salesman_hdrs, prod_hdrs, auditor_hdrs):
+        assert client.post("/api/v1/auth/users", headers=hdrs, json=create_payload).status_code == 403
+
+    # 3. ADMIN cannot create an OWNER account, but can create SALESMAN
+    owner_create = {**create_payload, "username": "new_owner", "email": "new_owner@factoryflow.in", "role_name": "OWNER"}
+    assert client.post("/api/v1/auth/users", headers=admin_hdrs, json=owner_create).status_code == 403
+
+    created_resp = client.post("/api/v1/auth/users", headers=admin_hdrs, json=create_payload)
+    assert created_resp.status_code == 201, created_resp.text
+    created_user = created_resp.json()
+    assert created_user["username"] == "salesman_c"
+    assert created_user["role_name"] == "SALESMAN"
+
+    # Duplicate username/email rejected
+    assert client.post("/api/v1/auth/users", headers=admin_hdrs, json=create_payload).status_code == 409
+
+    # New user can log in (case-insensitive username) and call /me and /logout
+    new_hdrs = login_token(client, "Salesman_C", "Password@123")
+    assert client.get("/api/v1/auth/me", headers=new_hdrs).status_code == 200
+    assert client.post("/api/v1/auth/logout", headers=new_hdrs).status_code == 200
+
+    # 4. ADMIN cannot modify OWNER account, nor deactivate self
+    users = client.get("/api/v1/auth/users", headers=admin_hdrs).json()
+    owner_row = next(u for u in users if u["role_name"] == "OWNER")
+    admin_row = next(u for u in users if u["username"] == "admin")
+
+    assert client.patch(f"/api/v1/auth/users/{owner_row['id']}", headers=admin_hdrs, json={"full_name": "Hack"}).status_code == 403
+    assert client.patch(f"/api/v1/auth/users/{admin_row['id']}", headers=admin_hdrs, json={"is_active": False}).status_code == 422
+
+    # 5. OWNER can promote/update, reset password, and deactivate user
+    upd_resp = client.patch(
+        f"/api/v1/auth/users/{created_user['id']}",
+        headers=owner_hdrs,
+        json={"full_name": "Salesman C Updated", "role_name": "PRODUCTION", "password": "NewPassword@456"},
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    assert upd_resp.json()["role_name"] == "PRODUCTION"
+
+    # Old password fails, new password succeeds
+    assert client.post("/api/v1/auth/login", json={"username": "salesman_c", "password": "Password@123"}).status_code == 401
+    updated_hdrs = login_token(client, "salesman_c", "NewPassword@456")
+    assert client.get("/api/v1/auth/me", headers=updated_hdrs).status_code == 200
+
+    # Deactivating blocks both existing token and new login
+    deact_resp = client.patch(
+        f"/api/v1/auth/users/{created_user['id']}",
+        headers=admin_hdrs,
+        json={"is_active": False},
+    )
+    assert deact_resp.status_code == 200
+    assert deact_resp.json()["is_active"] is False
+    assert client.get("/api/v1/auth/me", headers=updated_hdrs).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "salesman_c", "password": "NewPassword@456"}).status_code == 401
+
+    # 6. Verify audit trail logged USER_CREATED, USER_UPDATED, USER_LOGOUT without exposing password values
+    logs = client.get("/api/v1/audit-logs?entity_type=USER", headers=auditor_hdrs).json()
+    user_actions = {l["action"] for l in logs}
+    assert {"USER_CREATED", "USER_UPDATED", "USER_LOGOUT"}.issubset(user_actions)
+    for entry in logs:
+        serialized = str(entry)
+        assert "Password@123" not in serialized
+        assert "NewPassword@456" not in serialized
+        assert "password_hash" not in serialized

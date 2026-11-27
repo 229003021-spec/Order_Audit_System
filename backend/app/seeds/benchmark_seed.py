@@ -15,6 +15,7 @@ from app.models import (
     BOMItem,
     BusinessSetting,
     Customer,
+    GstRate,
     PackagingMaterial,
     PriceList,
     Product,
@@ -117,6 +118,30 @@ def seed_benchmark_data(db: Session, *, run_operations: bool = True) -> dict:
         db.flush()
         unit_map[code] = u
 
+    # 3b. GST Rate Slabs
+    gst_slabs = [
+        ("GST 0% (Exempt)", Decimal("0.00"), "1101", "Unbranded / exempt food ingredients"),
+        ("GST 5% (Packaged Snacks)", Decimal("5.00"), "21069099", "Packaged South Indian savouries / namkeen"),
+        ("GST 12% (Processed Foods)", Decimal("12.00"), "21069099", "Standard processed food slab"),
+        ("GST 18% (Services & Packaging)", Decimal("18.00"), "39232100", "Standard packaging & utility services"),
+    ]
+    gst_map: dict[str, GstRate] = {}
+    for g_name, g_rate, g_hsn, g_desc in gst_slabs:
+        half = (g_rate / Decimal("2")).quantize(Decimal("0.01"))
+        g = GstRate(
+            name=g_name,
+            rate_percent=g_rate,
+            cgst_percent=half,
+            sgst_percent=g_rate - half,
+            igst_percent=g_rate,
+            hsn_code=g_hsn,
+            description=g_desc,
+            created_by=user_map["admin"].id,
+        )
+        db.add(g)
+        db.flush()
+        gst_map[str(g_rate)] = g
+
     # 4. Product Category & Product: Murukku 200 g
     cat_savouries = ProductCategory(name="Traditional Savouries", description="South Indian crispy snacks")
     db.add(cat_savouries)
@@ -126,6 +151,7 @@ def seed_benchmark_data(db: Session, *, run_operations: bool = True) -> dict:
         name="Murukku 200 g",
         sku="FG-MRK-200G",
         category_id=cat_savouries.id,
+        gst_rate_id=gst_map["5.00"].id,
         pack_size_label="200 g",
         pack_weight_grams=Decimal("200.000"),
         packets_per_carton=20,
