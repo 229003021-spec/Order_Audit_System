@@ -36,14 +36,14 @@ Small food manufacturers commonly suffer from disconnected spreadsheets for raw-
 
 ## 5. Architecture
 
-- **Frontend (`frontend/`)**: Role-scoped navigation in `AppShell`, 14 reusable UI components (`DataTable`, `StatCard`, `StatusBadge`, `Modal`, `ConfirmationDialog`, `FormField`, `DateRangePicker`, `SearchInput`, `StockIndicator`, `VarianceAlert`, `InvoicePreview`, `LoadingState`, `EmptyState`, `ErrorState`), PWA manifest + Service Worker (`public/manifest.webmanifest`, `public/sw.js`), and IndexedDB queue (`src/utils/offlineOrders.ts`).
-- **Backend (`backend/app/`)**: Layered architecture separating `models/` (SQLAlchemy ORM), `schemas/` (Pydantic v2), `services/` (pure business & ledger logic), `api/routes/` (RBAC-guarded HTTP controllers), and `seeds/` (deterministic benchmark runner).
+- **Frontend (`frontend/`)**: Role-scoped navigation in `AppShell`, 15 role-protected pages (`OwnerDashboardPage`, `SalesmanOrderPage`, `OrdersAdminPage`, `InvoicesDispatchPage`, `PaymentsPage`, `ProductionPage`, `BomPage`, `PurchasesPage`, `InventoryPage`, `MastersPage`, `ReportsPage`, `AuditLogsPage`, `UsersPage`, `SettingsPage`, `LoginPage`), 14 reusable UI components, `vercel.json` SPA rewrites, PWA manifest + Service Worker (`public/manifest.webmanifest`, `public/sw.js`), and IndexedDB queue (`src/utils/offlineOrders.ts`).
+- **Backend (`backend/app/`)**: Layered architecture separating `models/` (SQLAlchemy ORM), `schemas/` (Pydantic v2), `services/` (pure business & ledger logic), `api/routes/` (RBAC-guarded HTTP controllers), `alembic/versions/` (`0001`–`0003`), and `seeds/` (deterministic benchmark runner).
 
 ## 6. Database Schema
 
 Core normalized tables:
-- **Auth:** `roles`, `users`
-- **Masters:** `business_settings`, `units`, `product_categories`, `products`, `raw_materials`, `packaging_materials`, `customers`, `suppliers`, `price_lists`
+- **Auth:** `roles`, `users` (with Admin/Owner CRUD, password reset, active/inactive toggle, and login/logout audit trail)
+- **Masters:** `business_settings`, `units`, `gst_rates`, `product_categories`, `products`, `raw_materials`, `packaging_materials`, `customers`, `suppliers`, `price_lists`
 - **Inventory:** `stock_movements`, `stock_balances`, `stock_batches`, `stock_adjustments`
 - **Purchases:** `purchases`, `purchase_items`
 - **Production:** `boms`, `bom_items`, `production_runs`, `production_material_issues`, `production_outputs`, `production_expenses`
@@ -57,6 +57,7 @@ erDiagram
     ROLES ||--o{ USERS : assigns
     USERS ||--o{ CUSTOMERS : manages
     CUSTOMERS ||--o{ ORDERS : places
+    GST_RATES ||--o{ PRODUCTS : classifies
     PRODUCTS ||--o{ BOMS : versions
     BOMS ||--|{ BOM_ITEMS : lines
     PRODUCTION_RUNS ||--|{ PRODUCTION_MATERIAL_ISSUES : issues
@@ -84,31 +85,26 @@ cd backend
 python -m venv .venv
 .venv\Scripts\activate      # or source .venv/bin/activate
 pip install -r requirements.txt
+# If PostgreSQL is not running locally, set DATABASE_URL=sqlite:///./factoryflow_local.db in .env
 alembic upgrade head
 python -m app.seeds.benchmark_seed
 uvicorn app.main:app --reload --port 8000
 
-# Frontend
+# Frontend (on Windows PowerShell, use npm.cmd instead of npm if scripts are restricted)
 cd frontend
 npm install
 npm run dev
 ```
 
-### Production Build Command
-```bash
-cd frontend && npm run build
-```
+### Production Build & Cloud Deployment
+- **Frontend Production Build:** `cd frontend && npm run build`
+- **Vercel (Frontend):** Connect GitHub repo `229003021-spec/Order_Audit_System`, set Root Directory to `frontend` (uses `frontend/vercel.json` SPA rewrites), and set `VITE_API_URL=https://factoryflow-api.onrender.com/api/v1`.
+- **Render + PostgreSQL / Supabase (Backend):** Go to Render → **New Blueprint** → select `229003021-spec/Order_Audit_System` (`render.yaml` provisions `factoryflow-pg` PostgreSQL + `factoryflow-api` FastAPI, runs Alembic migrations, seeds benchmark data, and configures CORS). `config.py` and `alembic/env.py` automatically normalize `postgres://` and `postgresql://` URLs to `postgresql+psycopg://`.
+- **GitHub Pages (Static PWA):** Set **Settings → Variables → Actions → `VITE_API_URL`** to your Render API URL, then enable **Settings → Pages → Source: GitHub Actions**. `.github/workflows/deploy-pages.yml` builds and publishes to `https://229003021-spec.github.io/Order_Audit_System/`.
 
-### Hosting from GitHub (GitHub Pages Frontend + Render Backend)
-GitHub Pages serves only static frontend assets; the FastAPI backend and PostgreSQL must run on a Python/Postgres host (a ready-to-use `render.yaml` Blueprint is included):
-
-1. **Deploy Backend + PostgreSQL from GitHub (Render):**
-   - Go to Render -> **New Blueprint** -> select `229003021-spec/Order-Audit-System` (`render.yaml` automatically creates `factoryflow-pg` PostgreSQL + `factoryflow-api` FastAPI, runs Alembic migrations, seeds benchmark data, and allows `https://229003021-spec.github.io` in CORS).
-   - Copy your Render backend URL, e.g. `https://factoryflow-api.onrender.com/api/v1`.
-2. **Enable GitHub Pages for Frontend:**
-   - In GitHub repo **Settings -> Variables -> Actions**, add repository variable `VITE_API_URL` = `https://factoryflow-api.onrender.com/api/v1` (you can also enter it directly on the Login page under **Backend Server URL**).
-   - In GitHub repo **Settings -> Pages**, set **Source** to **GitHub Actions**.
-   - The included `.github/workflows/deploy-pages.yml` builds and publishes the React PWA to `https://229003021-spec.github.io/Order-Audit-System/`.
+### API Documentation
+- Interactive OpenAPI / Swagger UI: `http://localhost:8000/docs` (ReDoc: `http://localhost:8000/redoc`).
+- Core `/api/v1` endpoints: `/auth` (login, logout, me, roles, users CRUD), `/masters` (units, categories, gst-rates, products, raw-materials, packaging-materials, customers, suppliers, price-lists), `/inventory`, `/purchases`, `/boms`, `/production`, `/orders`, `/invoices`, `/dispatches`, `/payments`, `/reports`, `/dashboard/owner`, `/audit-logs`, `/settings`.
 
 ### Database Backup & Restore (PostgreSQL)
 ```bash
@@ -186,8 +182,9 @@ Each `BOM` belongs to a product and version (`v1.0`, `v2.0`). Scaling multiplies
 - Sequential financial-year numbering (`FF/2026-27/0001`).
 - **Disclaimer:** This is an educational ERP prototype, not an official NIC/GSTN e-Invoice or GSTR-1 filing integration.
 
-## 18–20. Implemented Features, Known Limitations & Future Improvements
+## 18–20. Implemented Features, Verification Notes & Future Improvements
 
-- **Implemented:** Full backend API (14 modules), RBAC, Alembic migrations, benchmark seed, all 16 reports + CSV/XLSX/PDF exports, ReportLab invoice PDFs, FEFO batches, maker-checker stock adjustments, PWA + IndexedDB offline salesman queue, and full React + TypeScript UI.
-- **Known Limitations:** In this Windows host environment, Docker Desktop daemon and Node.js/`npm` were unavailable locally, so automated `pytest` verification executed against SQLite (`TEST_DATABASE_URL` fallback) rather than a live PostgreSQL 16 container or `vite build`. Frontend offline PWA sync should be browser-tested end-to-end once Node/Docker is started.
+- **Implemented:** Full backend API (14 route modules, 16 services), 5-role RBAC + Admin/Owner User Management CRUD (`POST/PATCH /auth/users`, `POST /auth/logout` audit), Alembic migrations (`0001`–`0003` including `gst_rates` master), benchmark seed, all 16 reports + CSV/XLSX/PDF exports, ReportLab invoice PDFs, FEFO batches, maker-checker stock adjustments, multi-item orders, partial dispatch, explicit invoice payment allocation, PWA + IndexedDB offline salesman queue, and full React + TypeScript UI.
+- **Verified in this environment:** Backend `pytest -v` (**17 passed** against SQLite fallback including Alembic upgrade/downgrade and full Murukku 200 g benchmark), frontend `tsc -b && vite build` (0 errors), and live local FastAPI + Vite dev servers verified against `factoryflow_local.db`.
+- **Pending local Docker/PostgreSQL runtime:** Docker Desktop daemon was not running on this Windows host during verification, so live `docker compose up` against PostgreSQL 16 should be verified once Docker Desktop or a managed PostgreSQL (Render/Supabase) URL is connected.
 - **Future Improvements:** E-Waybill / NIC IRN integration, barcode/QR batch scanning on shop floor, automated purchase reorder suggestions, and Playwright browser E2E suite.

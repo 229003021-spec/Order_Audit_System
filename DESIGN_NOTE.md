@@ -39,6 +39,7 @@ erDiagram
     CUSTOMERS ||--o{ ORDERS : places
     CUSTOMERS ||--o{ INVOICES : billed_to
     CUSTOMERS ||--o{ PAYMENTS : pays
+    GST_RATES ||--o{ PRODUCTS : classifies
     PRODUCTS ||--o{ BOMS : has_versions
     BOMS ||--|{ BOM_ITEMS : contains
     PRODUCTS ||--o{ PRODUCTION_RUNS : manufactures
@@ -91,13 +92,13 @@ erDiagram
 ## 4. Implemented Features & Known Environment Verification Notes
 
 ### Implemented
-- Complete FastAPI backend with 14 route modules, RBAC enforcement across all 5 roles, Argon2 password hashing, and JWT auth.
-- Alembic initial schema migration + deterministic `benchmark_seed.py`.
+- Complete FastAPI backend with 14 route modules, RBAC enforcement across all 5 roles, Admin/Owner User Management CRUD (`POST /auth/users`, `PATCH /auth/users/{id}`, `POST /auth/logout` audit), Argon2 password hashing, and JWT auth.
+- Alembic migrations (`0001`–`0003` including `gst_rates` master) + deterministic `benchmark_seed.py`.
 - All 16 accountant reports with date-range filtering, source-document traceability, and CSV / Excel / PDF exports.
 - ReportLab GST tax invoice PDF generation.
-- Full React + TypeScript + Tailwind UI with all 14 reusable components, Role-scoped navigation, Recharts owner dashboard, and IndexedDB offline order persistence for field salesmen.
-- Docker Compose configuration for single-command PostgreSQL + Backend + Frontend startup.
+- Full React + TypeScript + Tailwind UI with all 14 reusable components, Role-scoped navigation, Recharts owner dashboard, multi-item orders, partial dispatch, explicit invoice payment allocation, and IndexedDB offline order persistence for field salesmen.
+- Docker Compose, Render (`render.yaml`), Vercel (`frontend/vercel.json`), and GitHub Pages (`.github/workflows/deploy-pages.yml`) deployment configurations.
 
 ### Verification Notes
-- **Verified in this workspace:** Backend automated `pytest` suite passes against SQLAlchemy + FastAPI `TestClient` (all unit, RBAC, transaction rollback, idempotency, PDF/Excel/CSV export, and end-to-end benchmark tests).
-- **Not executed locally in this environment:** Docker daemon and Node.js/npm were not running/installed on the host machine, so live `docker compose up` against PostgreSQL 16 and `npm run build` (`tsc -b && vite build`) were not executed locally and should be run in an environment with Docker Desktop or Node.js 20+.
+- **Verified in this workspace:** Backend automated `pytest -v` (**17 passed** against SQLAlchemy + FastAPI `TestClient` covering unit conversions, RBAC, User CRUD, `gst_rates` CRUD, transaction rollback, idempotency, PDF/Excel/CSV export, migrations `0001`–`0003`, and end-to-end benchmark tests), frontend `npm run build` (`tsc -b && vite build`), and live local FastAPI + Vite dev servers.
+- **Pending container check:** Docker Desktop daemon was not running on the host machine, so live `docker compose up` against PostgreSQL 16 should be run once Docker Desktop or a managed PostgreSQL instance (Render/Supabase) is started.
