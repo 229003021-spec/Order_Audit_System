@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies and build Vite app
         working-directory: frontend
         env:
-          VITE_BASE_PATH: /Order-Audit-System/
+          VITE_BASE_PATH: /Order_Audit_System/
           VITE_HASH_ROUTER: "true"
           VITE_API_URL: ${{ vars.VITE_API_URL || 'http://localhost:8000/api/v1' }}
         run: |
